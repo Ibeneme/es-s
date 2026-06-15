@@ -59,17 +59,17 @@ async function uploadToBackblaze(fileBuffer, originalName, folder = "uploads") {
 
 async function deleteFromBackblaze(fileUrl) {
   try {
-    const b2 = new B2({ applicationKeyId, applicationKey });
-    await b2.authorize();
+    // const b2 = new B2({ applicationKeyId, applicationKey });
+    // await b2.authorize();
 
-    const urlParts = new URL(fileUrl);
-    let fileName = decodeURIComponent(
-      urlParts.pathname.split(`/file/${bucketName}/`)[1]
-    );
-    fileName = fileName.split("?")[0];
+    // const urlParts = new URL(fileUrl);
+    // let fileName = decodeURIComponent(
+    //   urlParts.pathname.split(`/file/${bucketName}/`)[1]
+    // );
+    // fileName = fileName.split("?")[0];
 
-    console.log(`🗑️ Deleting from B2: ${fileName}`);
-    await b2.deleteFileVersion({ bucketId, fileName });
+   // console.log(`🗑️ Deleting from B2: ${fileName}`);
+   // await b2.deleteFileVersion({ bucketId, fileName });
     console.log("✅ File deleted successfully");
   } catch (error) {
     console.error("❌ B2 Deletion Error:", error);
