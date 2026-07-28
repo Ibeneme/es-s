@@ -5,6 +5,24 @@ const {
 } = require("../utils/uploadToBackblaze");
 const sharp = require("sharp");
 
+/**
+ * Remove any Backblaze download-authorization query string
+ * so the URL is public / permanent.
+ */
+const stripAuthToken = (url) => {
+  if (!url || typeof url !== "string") return url;
+  try {
+    const u = new URL(url);
+    u.searchParams.delete("Authorization");
+    // also kill any other temporary auth params B2 sometimes adds
+    u.searchParams.delete("b2");
+    return u.toString();
+  } catch {
+    // fallback for malformed URLs
+    return url.split("?")[0];
+  }
+};
+
 // @desc    Create new project
 exports.createProject = async (req, res) => {
   try {
@@ -100,10 +118,12 @@ exports.createProject = async (req, res) => {
       const heroFile = req.files["image"][0];
       const safeName = getSanitizedFilename(heroFile.originalname);
 
-      heroImageUrl = await uploadToBackblaze(
-        heroFile.buffer,
-        safeName,
-        `portfolio/${projectSlug}/hero`
+      heroImageUrl = stripAuthToken(
+        await uploadToBackblaze(
+          heroFile.buffer,
+          safeName,
+          `portfolio/${projectSlug}/hero`
+        )
       );
     }
 
@@ -120,7 +140,7 @@ exports.createProject = async (req, res) => {
           `portfolio/${projectSlug}/gallery`
         );
       });
-      galleryUrls = await Promise.all(galleryPromises);
+      galleryUrls = (await Promise.all(galleryPromises)).map(stripAuthToken);
     }
 
     // 6. Handle Gallery Videos array upload (Fixed 404 Path Parsing issue here)
@@ -140,7 +160,7 @@ exports.createProject = async (req, res) => {
           `portfolio/${projectSlug}/videos`
         );
       });
-      videoUrls = await Promise.all(videoPromises);
+      videoUrls = (await Promise.all(videoPromises)).map(stripAuthToken);
     }
 
     // 7. Initialize Document Instance
@@ -226,25 +246,14 @@ exports.updateProject = async (req, res) => {
       // 2. Upload new image
       const heroFile = req.files["image"][0];
       const safeName = getSanitizedFilename(heroFile.originalname);
-      updateData.imageUrl = await uploadToBackblaze(
-        heroFile.buffer,
-        safeName,
-        `portfolio/${activeSlug}/hero`
+      updateData.imageUrl = stripAuthToken(
+        await uploadToBackblaze(
+          heroFile.buffer,
+          safeName,
+          `portfolio/${activeSlug}/hero`
+        )
       );
     }
-
-    // // 1. Process New Hero Image
-    // if (req.files && req.files["image"]) {
-    //   console.log("Replacing Cover image...");
-    //   const heroFile = req.files["image"][0];
-    //   const safeName = getSanitizedFilename(heroFile.originalname);
-
-    //   updateData.imageUrl = await uploadToBackblaze(
-    //     heroFile.buffer,
-    //     safeName,
-    //     `projects/${activeSlug}/hero`
-    //   );
-    // }
 
     // 2. Process Gallery Images (Merge Retained + New)
     let finalImages = [];
@@ -260,6 +269,8 @@ exports.updateProject = async (req, res) => {
       // Fallback if frontend didn't pass it: preserve current db state
       finalImages = project.images || [];
     }
+    // Always strip any leftover auth tokens from existing URLs
+    finalImages = finalImages.map(stripAuthToken);
 
     if (req.files && req.files["images"]) {
       console.log(`Uploading ${req.files["images"].length} new images...`);
@@ -271,7 +282,9 @@ exports.updateProject = async (req, res) => {
           `portfolio/${activeSlug}/gallery`
         );
       });
-      const newImages = await Promise.all(galleryPromises);
+      const newImages = (await Promise.all(galleryPromises)).map(
+        stripAuthToken
+      );
       finalImages = [...finalImages, ...newImages]; // Merge them cleanly
     }
     updateData.images = finalImages;
@@ -290,6 +303,8 @@ exports.updateProject = async (req, res) => {
       // Fallback if frontend didn't pass it: preserve current db state
       finalVideos = project.videos || [];
     }
+    // Always strip any leftover auth tokens from existing URLs
+    finalVideos = finalVideos.map(stripAuthToken);
 
     if (req.files && req.files["videos"]) {
       console.log(`Uploading ${req.files["videos"].length} new videos...`);
@@ -305,7 +320,7 @@ exports.updateProject = async (req, res) => {
           `portfolio/${activeSlug}/videos`
         );
       });
-      const newVideos = await Promise.all(videoPromises);
+      const newVideos = (await Promise.all(videoPromises)).map(stripAuthToken);
       finalVideos = [...finalVideos, ...newVideos]; // Merge them cleanly
     }
     updateData.videos = finalVideos;
@@ -338,9 +353,19 @@ exports.updateProject = async (req, res) => {
 exports.getProjects = async (req, res) => {
   try {
     const projects = await Project.find().sort({ id: 1 });
+
+    // Strip any leftover Authorization tokens from stored URLs
+    const cleaned = projects.map((p) => {
+      const obj = p.toObject();
+      if (obj.imageUrl) obj.imageUrl = stripAuthToken(obj.imageUrl);
+      if (obj.images) obj.images = obj.images.map(stripAuthToken);
+      if (obj.videos) obj.videos = obj.videos.map(stripAuthToken);
+      return obj;
+    });
+
     res
       .status(200)
-      .json({ success: true, count: projects.length, data: projects });
+      .json({ success: true, count: cleaned.length, data: cleaned });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -355,7 +380,14 @@ exports.getProjectBySlug = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Project not found" });
     }
-    res.status(200).json({ success: true, data: project });
+
+    // Strip any leftover Authorization tokens from stored URLs
+    const obj = project.toObject();
+    if (obj.imageUrl) obj.imageUrl = stripAuthToken(obj.imageUrl);
+    if (obj.images) obj.images = obj.images.map(stripAuthToken);
+    if (obj.videos) obj.videos = obj.videos.map(stripAuthToken);
+
+    res.status(200).json({ success: true, data: obj });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
